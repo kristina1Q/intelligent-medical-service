@@ -1,0 +1,24 @@
+# Secrets & local config
+.env
+.env.local
+backend/src/main/resources/application-local.yml
+
+# Java / Maven
+backend/target/
+backend/data/
+*.class
+*.jar
+*.war
+*.log
+
+# Node / Vue
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

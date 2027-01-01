@@ -1,0 +1,30 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: intelligent-medical-service
+  config:
+    import: optional:classpath:application-local.yml
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/intelligent_medical?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:ZhiPeiYiIntelligentMedicalServiceSuperSecretKey2027ForHS256Auth!}
+    expiration-ms: 86400000
+  llm:
+    base-url: ${OREVX_BASE_URL:https://server.orevx.ai/v1}
+    api-key: ${OREVX_API_KEY:}
+    model: ${OREVX_MODEL:tokenhub@glm-5.3-flash}
+    timeout-seconds: 45
