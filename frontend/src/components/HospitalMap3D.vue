@@ -3,7 +3,12 @@
     <div ref="canvasHost" class="three-host"></div>
 
     <div class="hud-top-left">
-      <div class="hud-badge">3D 立体实景导航 · 鼠标左键旋转 / 右键平移 / 滚轮缩放</div>
+      <div class="hud-badge">
+        <span class="hud-title">3D 立体实景导航</span>
+        <span class="key-pill"><kbd>左键拖动</kbd> 旋转视角</span>
+        <span class="key-pill"><kbd>中键按住</kbd> 整体移动</span>
+        <span class="key-pill"><kbd>滚轮</kbd> 缩放远近</span>
+      </div>
       <div class="floor-controls">
         <button :class="['hud-btn', { active: activeFloor === 0 }]" @click="activeFloor = 0">全部 3 层</button>
         <button :class="['hud-btn', { active: activeFloor === 1 }]" @click="activeFloor = 1">1F 大厅/药房</button>
@@ -126,6 +131,13 @@ function initScene() {
   controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
   controls.dampingFactor = 0.07
+  controls.enablePan = true
+  controls.screenSpacePanning = true
+  controls.mouseButtons = {
+    LEFT: THREE.MOUSE.ROTATE,
+    MIDDLE: THREE.MOUSE.PAN,
+    RIGHT: THREE.MOUSE.PAN
+  }
   controls.maxPolarAngle = Math.PI / 2 - 0.04
   controls.minDistance = 12
   controls.maxDistance = 85
@@ -155,6 +167,8 @@ function initScene() {
   scene.add(routeGroup)
 
   renderer.domElement.addEventListener('pointerdown', onCanvasPointerDown)
+  renderer.domElement.addEventListener('mousedown', preventMiddleAutoscroll)
+  renderer.domElement.addEventListener('auxclick', preventMiddleAutoscroll)
 
   rebuildBuilding()
   rebuildRoute()
@@ -173,8 +187,15 @@ function initScene() {
   resizeObserver.observe(host)
 }
 
+function preventMiddleAutoscroll(e) {
+  if (e.button === 1) {
+    e.preventDefault()
+  }
+}
+
 let pointerDownPos = { x: 0, y: 0 }
 function onCanvasPointerDown(e) {
+  if (e.button !== 0) return
   pointerDownPos = { x: e.clientX, y: e.clientY }
   const onUp = (upEvent) => {
     renderer.domElement.removeEventListener('pointerup', onUp)
@@ -522,6 +543,8 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   if (renderer?.domElement) {
     renderer.domElement.removeEventListener('pointerdown', onCanvasPointerDown)
+    renderer.domElement.removeEventListener('mousedown', preventMiddleAutoscroll)
+    renderer.domElement.removeEventListener('auxclick', preventMiddleAutoscroll)
   }
   controls?.dispose()
   renderer?.dispose()
@@ -554,16 +577,43 @@ onBeforeUnmount(() => {
 }
 
 .hud-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   align-self: flex-start;
-  background: rgba(15, 23, 42, 0.78);
+  background: rgba(15, 23, 42, 0.82);
   backdrop-filter: blur(8px);
   border: 1px solid rgba(56, 189, 248, 0.35);
   color: #e0f2fe;
   font-size: 11.5px;
   font-weight: 600;
-  padding: 5px 11px;
-  border-radius: 99px;
+  padding: 6px 11px;
+  border-radius: 10px;
+}
+
+.hud-title {
+  color: #5eead4;
+  font-weight: 800;
+}
+
+.key-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #cbd5e1;
+}
+
+.key-pill kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .floor-controls {
