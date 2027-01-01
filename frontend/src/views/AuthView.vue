@@ -1,16 +1,14 @@
 <template>
   <div class="auth-shell">
-    <!-- Dynamic flowing particle stream at bottom background -->
+    <!-- Silver-white discrete wavy particle field at bottom -->
     <canvas ref="particleCanvas" class="particle-canvas"></canvas>
 
     <div class="auth-vertical">
-      <!-- Top Title Only -->
       <header class="brand-header">
         <div class="brand-logo">医</div>
         <h1 class="brand-title">智配医 ZhiPeiYi</h1>
       </header>
 
-      <!-- Bottom Form Card -->
       <main class="form-card">
         <div class="mode-tabs">
           <button :class="['tab-btn', { active: mode === 'login' }]" @click="switchMode('login')">账号登录</button>
@@ -42,15 +40,55 @@
         <form v-else @submit.prevent="handleRegister" class="auth-form">
           <div class="field">
             <label>用户名 *</label>
-            <input v-model.trim="regForm.username" type="text" placeholder="3-32位字母或数字" required />
+            <input
+              v-model.trim="regForm.username"
+              type="text"
+              placeholder="请输入 3-20 位字母、数字或下划线"
+              maxlength="20"
+              required
+            />
+            <div class="rule-hints">
+              <span :class="['rule-item', { ok: usernameValid }]">
+                {{ usernameValid ? '✓' : '○' }} 3-20 位（支持字母、数字、下划线）
+              </span>
+            </div>
           </div>
+
           <div class="field">
             <label>登录密码 *</label>
-            <input v-model="regForm.password" type="password" placeholder="至少6位密码" required />
+            <input
+              v-model="regForm.password"
+              type="password"
+              inputmode="numeric"
+              placeholder="请输入至少 6 位纯数字（如 123456）"
+              maxlength="20"
+              required
+            />
+            <div class="rule-hints">
+              <span :class="['rule-item', { ok: passwordLengthOk }]">
+                {{ passwordLengthOk ? '✓' : '○' }} 长度 6-20 位
+              </span>
+              <span :class="['rule-item', { ok: passwordDigitsOnly }]">
+                {{ passwordDigitsOnly ? '✓' : '○' }} 至少 6 位纯数字
+              </span>
+            </div>
           </div>
+
           <div class="field">
             <label>确认密码 *</label>
-            <input v-model="regForm.confirmPassword" type="password" placeholder="请再次输入密码" required />
+            <input
+              v-model="regForm.confirmPassword"
+              type="password"
+              inputmode="numeric"
+              placeholder="请再次输入相同的数字密码"
+              maxlength="20"
+              required
+            />
+            <div v-if="regForm.confirmPassword" class="rule-hints">
+              <span :class="['rule-item', passwordMatch ? 'ok' : 'bad']">
+                {{ passwordMatch ? '✓ 两次密码输入一致' : '✕ 两次密码输入不一致' }}
+              </span>
+            </div>
           </div>
 
           <button type="submit" class="btn btn-primary submit-btn" :disabled="loading">
@@ -63,7 +101,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
@@ -85,6 +123,12 @@ const regForm = reactive({
   password: '',
   confirmPassword: ''
 })
+
+// Live registration input rule checks
+const usernameValid = computed(() => /^[a-zA-Z0-9_]{3,20}$/.test(regForm.username))
+const passwordLengthOk = computed(() => regForm.password.length >= 6 && regForm.password.length <= 20)
+const passwordDigitsOnly = computed(() => /^\d{6,20}$/.test(regForm.password))
+const passwordMatch = computed(() => regForm.password.length > 0 && regForm.password === regForm.confirmPassword)
 
 function switchMode(m) {
   mode.value = m
@@ -111,7 +155,15 @@ async function handleLogin() {
 
 async function handleRegister() {
   errorMsg.value = ''
-  if (regForm.password !== regForm.confirmPassword) {
+  if (!usernameValid.value) {
+    errorMsg.value = '用户名需为 3-20 位字母、数字或下划线'
+    return
+  }
+  if (!passwordDigitsOnly.value) {
+    errorMsg.value = '登录密码需为至少 6 位纯数字（6-20 位）'
+    return
+  }
+  if (!passwordMatch.value) {
     errorMsg.value = '两次输入的密码不一致'
     return
   }
@@ -129,18 +181,20 @@ async function handleRegister() {
   }
 }
 
-// === Bottom Flowing Particle Stream Effect ===
+// === Silver-White Discrete Wavy Particle Field (NO connecting lines) ===
 let rafId = null
 let resizeHandler = null
 
-function initParticleStream() {
+function initParticleWave() {
   const canvas = particleCanvas.value
   if (!canvas) return
   const ctx = canvas.getContext('2d')
 
   let width = 0
   let height = 0
-  let particles = []
+
+  const COLS = 54
+  const ROWS = 16
 
   const resize = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -151,19 +205,6 @@ function initParticleStream() {
     canvas.style.width = `${width}px`
     canvas.style.height = `${height}px`
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-
-    const count = Math.max(95, Math.min(180, Math.floor(width / 9)))
-    particles = Array.from({ length: count }, (_, i) => ({
-      x: Math.random() * width,
-      baseY: height * (0.62 + Math.random() * 0.36),
-      speedX: 0.45 + Math.random() * 1.05,
-      amp: 14 + Math.random() * 34,
-      freq: 0.003 + Math.random() * 0.0045,
-      phase: Math.random() * Math.PI * 2,
-      size: 1.5 + Math.random() * 2.8,
-      alpha: 0.28 + Math.random() * 0.62,
-      hue: i % 3 === 0 ? '56, 189, 248' : i % 3 === 1 ? '20, 184, 166' : '94, 234, 212'
-    }))
   }
 
   resize()
@@ -172,80 +213,56 @@ function initParticleStream() {
 
   let t = 0
   const render = () => {
-    t += 0.016
+    t += 0.022
     ctx.clearRect(0, 0, width, height)
 
-    // Soft glowing mist at bottom horizon
-    const glowGrad = ctx.createLinearGradient(0, height * 0.55, 0, height)
-    glowGrad.addColorStop(0, 'rgba(13, 148, 136, 0)')
-    glowGrad.addColorStop(0.55, 'rgba(13, 148, 136, 0.12)')
-    glowGrad.addColorStop(1, 'rgba(2, 132, 199, 0.24)')
-    ctx.fillStyle = glowGrad
-    ctx.fillRect(0, height * 0.55, width, height * 0.45)
+    // Render discrete individual silver-white particles arranged in an undulating 3D-like wave surface at the bottom
+    const fov = 420
+    const centerX = width * 0.5
+    const horizonY = height * 0.66
+    const spacingX = Math.max(26, width / 26)
+    const spacingZ = 34
 
-    // Flowing wave stream ribbons
-    for (let w = 0; w < 3; w++) {
-      ctx.beginPath()
-      const baseH = height * (0.74 + w * 0.075)
-      for (let x = 0; x <= width; x += 18) {
-        const y =
-          baseH +
-          Math.sin(x * (0.0032 + w * 0.001) + t * (1.1 + w * 0.35) + w * 1.4) * (24 - w * 4) +
-          Math.cos(x * 0.006 - t * 0.8) * 10
-        if (x === 0) ctx.moveTo(x, y)
-        else ctx.lineTo(x, y)
-      }
-      ctx.strokeStyle =
-        w === 0
-          ? 'rgba(94, 234, 212, 0.28)'
-          : w === 1
-            ? 'rgba(56, 189, 248, 0.24)'
-            : 'rgba(13, 148, 136, 0.22)'
-      ctx.lineWidth = 1.6
-      ctx.stroke()
-    }
+    for (let row = ROWS - 1; row >= 0; row--) {
+      // Depth from near (row = 0) to far (row = ROWS - 1)
+      const z = 140 + row * spacingZ
+      const scale = fov / (fov + z)
 
-    // Update & draw flowing particles
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i]
-      p.x += p.speedX
-      if (p.x > width + 20) {
-        p.x = -20
-        p.baseY = height * (0.62 + Math.random() * 0.36)
-      }
-      p.y = p.baseY + Math.sin(p.x * p.freq + t * 1.3 + p.phase) * p.amp
+      for (let col = 0; col < COLS; col++) {
+        const offsetCol = col - (COLS - 1) / 2
+        const worldX = offsetCol * spacingX
 
-      // Subtle glowing halo
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, p.size * 2.2, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(${p.hue}, ${p.alpha * 0.22})`
-      ctx.fill()
+        // Smooth rolling double-sine wave elevation
+        const wave =
+          Math.sin(col * 0.28 + t) * 28 +
+          Math.cos(row * 0.42 - t * 0.85) * 20 +
+          Math.sin((col + row) * 0.18 + t * 0.6) * 12
 
-      // Crisp particle core
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(${p.hue}, ${p.alpha})`
-      ctx.fill()
-    }
+        const worldY = 125 + wave
+        const screenX = centerX + worldX * scale
+        const screenY = horizonY + worldY * scale
 
-    // Delicate flowing filament links between nearby stream particles
-    for (let i = 0; i < particles.length; i++) {
-      const a = particles[i]
-      for (let j = i + 1; j < particles.length; j++) {
-        const b = particles[j]
-        const dx = a.x - b.x
-        if (Math.abs(dx) > 95) continue
-        const dy = a.y - b.y
-        const dist = Math.hypot(dx, dy)
-        if (dist < 95) {
-          const lineAlpha = (1 - dist / 95) * 0.22
-          ctx.beginPath()
-          ctx.moveTo(a.x, a.y)
-          ctx.lineTo(b.x, b.y)
-          ctx.strokeStyle = `rgba(94, 234, 212, ${lineAlpha})`
-          ctx.lineWidth = 0.85
-          ctx.stroke()
+        if (screenX < -20 || screenX > width + 20 || screenY < height * 0.45 || screenY > height + 20) {
+          continue
         }
+
+        // Individual discrete silver-white dot size & alpha based on depth & crest height
+        const depthFade = 1 - row / (ROWS + 1.5)
+        const crestBoost = (wave + 60) / 120 // 0..1 brighter on wave crests
+        const radius = Math.max(0.95, (1.75 + crestBoost * 1.35) * scale * 1.45)
+        const alpha = Math.min(0.95, (0.22 + depthFade * 0.55 + crestBoost * 0.22))
+
+        // Soft silvery halo around each individual dot
+        ctx.beginPath()
+        ctx.arc(screenX, screenY, radius * 2.1, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha * 0.18})`
+        ctx.fill()
+
+        // Crisp silver-white particle core (no connecting lines!)
+        ctx.beginPath()
+        ctx.arc(screenX, screenY, radius, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(241, 245, 249, ${alpha})`
+        ctx.fill()
       }
     }
 
@@ -256,7 +273,7 @@ function initParticleStream() {
 }
 
 onMounted(() => {
-  initParticleStream()
+  initParticleWave()
 })
 
 onBeforeUnmount(() => {
@@ -273,9 +290,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px 20px 64px;
+  padding: 28px 20px 80px;
   overflow: hidden;
-  background: linear-gradient(180deg, #0b1324 0%, #0f2438 56%, #0c3547 100%);
+  background: radial-gradient(circle at 50% 25%, #13233b 0%, #0b1324 62%, #070d19 100%);
 }
 
 .particle-canvas {
@@ -308,9 +325,9 @@ onBeforeUnmount(() => {
   width: 56px;
   height: 56px;
   border-radius: 18px;
-  background: linear-gradient(135deg, rgba(20, 184, 166, 0.28), rgba(56, 189, 248, 0.25));
-  border: 1px solid rgba(94, 234, 212, 0.45);
-  box-shadow: 0 12px 30px rgba(13, 148, 136, 0.28);
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.28), rgba(226, 232, 240, 0.2));
+  border: 1px solid rgba(226, 232, 240, 0.42);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -324,17 +341,17 @@ onBeforeUnmount(() => {
   font-weight: 900;
   letter-spacing: 1px;
   color: #ffffff;
-  text-shadow: 0 4px 20px rgba(13, 148, 136, 0.35);
+  text-shadow: 0 4px 20px rgba(226, 232, 240, 0.25);
 }
 
 .form-card {
   width: 100%;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(18px);
   border-radius: 22px;
-  padding: 32px 30px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  padding: 30px 28px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.65);
 }
 
 .mode-tabs {
@@ -344,7 +361,7 @@ onBeforeUnmount(() => {
   background: #f1f5f9;
   padding: 5px;
   border-radius: 12px;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .tab-btn {
@@ -368,14 +385,14 @@ onBeforeUnmount(() => {
   padding: 10px 14px;
   border-radius: 10px;
   font-size: 13px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   border: 1px solid #fecaca;
 }
 
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 15px;
 }
 
 .field {
@@ -404,6 +421,28 @@ onBeforeUnmount(() => {
   border-color: var(--primary);
   background: #ffffff;
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+}
+
+.rule-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 2px;
+}
+
+.rule-item {
+  font-size: 11.5px;
+  color: #64748b;
+  font-weight: 600;
+  transition: color 0.15s;
+}
+
+.rule-item.ok {
+  color: #059669;
+}
+
+.rule-item.bad {
+  color: #dc2626;
 }
 
 .submit-btn {

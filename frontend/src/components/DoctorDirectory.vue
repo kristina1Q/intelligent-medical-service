@@ -14,12 +14,24 @@
       </div>
     </div>
 
+    <div class="category-tabs">
+      <button :class="['cat-tab', { active: category === 'ALL' }]" @click="category = 'ALL'">
+        全部科室 ({{ doctors.length }})
+      </button>
+      <button :class="['cat-tab', { active: category === 'INTERNAL' }]" @click="category = 'INTERNAL'">
+        内科 ({{ internalCount }})
+      </button>
+      <button :class="['cat-tab', { active: category === 'SURGERY' }]" @click="category = 'SURGERY'">
+        外科 ({{ surgeryCount }})
+      </button>
+    </div>
+
     <div class="filter-bar">
       <button :class="['filter-pill', { active: filter === 'ALL' }]" @click="filter = 'ALL'">
-        全部 ({{ doctors.length }})
+        全部 ({{ categoryDoctors.length }})
       </button>
       <button :class="['filter-pill', { active: filter === 'IDLE' }]" @click="filter = 'IDLE'">
-        仅看空闲 ({{ idleCount }})
+        仅看空闲 ({{ categoryIdleCount }})
       </button>
       <button
         v-if="recommendedIds.length"
@@ -46,7 +58,12 @@
               <span class="doc-name">{{ doc.name }}</span>
               <span class="doc-title">{{ doc.title }}</span>
             </div>
-            <div class="doc-dept">{{ doc.departmentName }} · {{ doc.floor }}F {{ doc.roomCode }}</div>
+            <div class="doc-dept">
+              <span :class="['cat-badge', getCategory(doc) === 'SURGERY' ? 'surgery' : 'internal']">
+                {{ getCategory(doc) === 'SURGERY' ? '外科' : '内科' }}
+              </span>
+              {{ doc.departmentName }} · {{ doc.floor }}F {{ doc.roomCode }}
+            </div>
           </div>
           <span :class="['badge', doc.status === 'IDLE' ? 'badge-idle' : 'badge-busy']">
             <i :class="['status-dot', doc.status === 'IDLE' ? 'idle' : 'busy']"></i>
@@ -81,20 +98,38 @@ const props = defineProps({
 defineEmits(['select-doctor', 'close'])
 
 const filter = ref('ALL')
+const category = ref('ALL') // ALL | INTERNAL | SURGERY
+
+function getCategory(doc) {
+  const dept = doc.departmentName || ''
+  if (dept.includes('骨科') || dept.includes('外科') || dept.includes('耳鼻喉') || dept.includes('皮肤')) {
+    return 'SURGERY'
+  }
+  return 'INTERNAL'
+}
 
 const idleCount = computed(() => props.doctors.filter((d) => d.status === 'IDLE').length)
 const busyCount = computed(() => props.doctors.filter((d) => d.status !== 'IDLE').length)
+const internalCount = computed(() => props.doctors.filter((d) => getCategory(d) === 'INTERNAL').length)
+const surgeryCount = computed(() => props.doctors.filter((d) => getCategory(d) === 'SURGERY').length)
+
+const categoryDoctors = computed(() => {
+  if (category.value === 'ALL') return props.doctors
+  return props.doctors.filter((d) => getCategory(d) === category.value)
+})
+
+const categoryIdleCount = computed(() => categoryDoctors.value.filter((d) => d.status === 'IDLE').length)
 
 function isRecommended(id) {
   return props.recommendedIds.includes(id)
 }
 
 const filteredDoctors = computed(() => {
-  let list = [...props.doctors]
+  let list = [...categoryDoctors.value]
   if (filter.value === 'IDLE') {
     list = list.filter((d) => d.status === 'IDLE')
   } else if (filter.value === 'RECOMMENDED') {
-    list = list.filter((d) => isRecommended(d.id))
+    list = props.doctors.filter((d) => isRecommended(d.id))
   }
   return list.sort((a, b) => {
     const recDiff = Number(isRecommended(b.id)) - Number(isRecommended(a.id))
@@ -161,10 +196,54 @@ const filteredDoctors = computed(() => {
 .stat-idle { color: #059669; }
 .stat-busy { color: #d97706; }
 
+.category-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 10px 12px 0;
+}
+
+.cat-tab {
+  padding: 7px 6px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+}
+.cat-tab:hover {
+  background: #e2e8f0;
+}
+.cat-tab.active {
+  background: #f0fdfa;
+  color: #0f766e;
+  border-color: #14b8a6;
+  box-shadow: 0 2px 6px rgba(13, 148, 136, 0.12);
+}
+
+.cat-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.cat-badge.internal {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.cat-badge.surgery {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
 .filter-bar {
   display: flex;
   gap: 6px;
-  padding: 10px 14px;
+  padding: 9px 12px 10px;
   border-bottom: 1px solid #f1f5f9;
   flex-wrap: wrap;
 }

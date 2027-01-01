@@ -4,16 +4,17 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public class AuthDtos {
     public static class RegisterRequest {
         @NotBlank(message = "用户名不能为空")
-        @Size(min = 3, max = 32, message = "用户名长度需为3-32位")
+        @Pattern(regexp = "^[a-zA-Z0-9_]{3,20}$", message = "用户名需为3-20位字母、数字或下划线")
         private String username;
 
         @NotBlank(message = "密码不能为空")
-        @Size(min = 6, max = 64, message = "密码至少6位")
+        @Pattern(regexp = "^\\d{6,20}$", message = "登录密码需为至少6位纯数字（6-20位）")
         private String password;
 
         private String realName;
