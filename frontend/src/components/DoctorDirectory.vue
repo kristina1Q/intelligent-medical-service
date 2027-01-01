@@ -160,14 +160,14 @@ const filteredDoctors = computed(() => {
 .collapse-btn {
   padding: 4px 8px;
   border-radius: 7px;
-  background: #f1f5f9;
+  background: var(--bg-muted);
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 700;
 }
 .collapse-btn:hover {
-  background: #e2e8f0;
   color: var(--text-main);
+  filter: brightness(1.08);
 }
 
 .panel-header {
@@ -208,17 +208,17 @@ const filteredDoctors = computed(() => {
   border-radius: 9px;
   font-size: 12px;
   font-weight: 700;
-  background: #f1f5f9;
+  background: var(--bg-muted);
   color: var(--text-secondary);
   border: 1px solid transparent;
 }
 .cat-tab:hover {
-  background: #e2e8f0;
+  filter: brightness(1.06);
 }
 .cat-tab.active {
-  background: #f0fdfa;
-  color: #0f766e;
-  border-color: #14b8a6;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  border-color: var(--primary);
   box-shadow: 0 2px 6px rgba(13, 148, 136, 0.12);
 }
 
@@ -232,19 +232,19 @@ const filteredDoctors = computed(() => {
   vertical-align: middle;
 }
 .cat-badge.internal {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .cat-badge.surgery {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: rgba(139, 92, 246, 0.16);
+  color: #a78bfa;
 }
 
 .filter-bar {
   display: flex;
   gap: 6px;
   padding: 9px 12px 10px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--border-light);
   flex-wrap: wrap;
 }
 
@@ -253,7 +253,7 @@ const filteredDoctors = computed(() => {
   border-radius: 99px;
   font-size: 12px;
   font-weight: 600;
-  background: #f1f5f9;
+  background: var(--bg-muted);
   color: var(--text-secondary);
 }
 .filter-pill.active {
@@ -274,21 +274,21 @@ const filteredDoctors = computed(() => {
   padding: 12px;
   border-radius: 12px;
   border: 1px solid var(--border-light);
-  background: #ffffff;
+  background: var(--bg-card);
   cursor: pointer;
   transition: all 0.18s ease;
 }
 
 .doc-card:hover {
-  border-color: #5eead4;
-  box-shadow: 0 6px 16px rgba(13, 148, 136, 0.1);
+  border-color: var(--primary);
+  box-shadow: 0 6px 16px rgba(13, 148, 136, 0.14);
   transform: translateY(-1px);
 }
 
 .doc-card.recommended {
-  border: 1.5px solid #0d9488;
-  background: linear-gradient(180deg, #f0fdfa 0%, #ffffff 42%);
-  box-shadow: 0 6px 18px rgba(13, 148, 136, 0.14);
+  border: 1.5px solid var(--primary);
+  background: linear-gradient(180deg, var(--primary-soft) 0%, var(--bg-card) 48%);
+  box-shadow: 0 6px 18px rgba(13, 148, 136, 0.16);
 }
 
 .doc-card.active {
@@ -367,7 +367,7 @@ const filteredDoctors = computed(() => {
 .doc-footer {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px dashed #e2e8f0;
+  border-top: 1px dashed var(--border-light);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -377,7 +377,7 @@ const filteredDoctors = computed(() => {
 
 .doc-fee {
   font-weight: 800;
-  color: #0f766e;
+  color: var(--primary-dark);
   font-size: 13px;
 }
 </style>

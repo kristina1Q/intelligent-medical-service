@@ -17,7 +17,7 @@
       <svg viewBox="-21 -12.4 42 25.4" class="blueprint-svg" preserveAspectRatio="xMidYMid meet">
         <defs>
           <pattern id="bpGrid" width="2" height="2" patternUnits="userSpaceOnUse">
-            <path d="M 2 0 L 0 0 0 2" fill="none" stroke="#e2e8f0" stroke-width="0.06" />
+            <path d="M 2 0 L 0 0 0 2" fill="none" :stroke="isDark ? '#1e304d' : '#e2e8f0'" stroke-width="0.06" />
           </pattern>
           <clipPath
             v-for="node in floorRooms"
@@ -35,12 +35,12 @@
         </defs>
 
         <!-- Building Outer Shell -->
-        <rect x="-20" y="-11" width="40" height="23" rx="1.2" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.22" />
+        <rect x="-20" y="-11" width="40" height="23" rx="1.2" :fill="isDark ? '#0f1b2e' : '#f8fafc'" :stroke="isDark ? '#334155' : '#94a3b8'" stroke-width="0.22" />
         <rect x="-20" y="-11" width="40" height="23" rx="1.2" fill="url(#bpGrid)" />
 
         <!-- Central Main Corridor -->
-        <rect x="-18.5" y="-2.2" width="37" height="4.4" rx="0.4" fill="#eef6ff" stroke="#cbd5e1" stroke-width="0.12" />
-        <text x="-17.6" y="0.28" font-size="0.68" fill="#64748b" font-weight="600">
+        <rect x="-18.5" y="-2.2" width="37" height="4.4" rx="0.4" :fill="isDark ? '#162742' : '#eef6ff'" :stroke="isDark ? '#2a3f63' : '#cbd5e1'" stroke-width="0.12" />
+        <text x="-17.6" y="0.28" font-size="0.68" :fill="isDark ? '#94a3b8' : '#64748b'" font-weight="600">
           {{ currentFloor }}F 中央主走廊
         </text>
 
@@ -83,7 +83,7 @@
               text-anchor="middle"
               :font-size="roomTitleFontSize(node)"
               font-weight="700"
-              fill="#0f172a"
+              :fill="isDark ? '#f1f5f9' : '#0f172a'"
             >
               {{ shortRoomTitle(node) }}
             </text>
@@ -96,7 +96,7 @@
                 text-anchor="middle"
                 font-size="0.58"
                 font-weight="600"
-                fill="#334155"
+                :fill="isDark ? '#cbd5e1' : '#334155'"
               >
                 {{ doctorOf(node).name }} · {{ shortTitle(doctorOf(node).title) }}
               </text>
@@ -265,7 +265,8 @@ const props = defineProps({
   mapData: { type: Object, default: null },
   doctors: { type: Array, default: () => [] },
   recommendedIds: { type: Array, default: () => [] },
-  routePlan: { type: Object, default: null }
+  routePlan: { type: Object, default: null },
+  isDark: { type: Boolean, default: false }
 })
 
 defineEmits(['room-click'])
@@ -424,6 +425,22 @@ function roomBadgeText(node) {
 }
 
 function roomFill(node) {
+  if (props.isDark) {
+    if (isRoomHighlighted(node)) {
+      return node.nodeType === 'PHARMACY' ? '#0d3b32' : '#113a45'
+    }
+    const doc = doctorOf(node)
+    if (doc) return doc.status === 'IDLE' ? '#102d2a' : '#2d2314'
+    switch (node.nodeType) {
+      case 'LOBBY': return '#132a45'
+      case 'PHARMACY': return '#0f332c'
+      case 'ER': return '#381922'
+      case 'ELEVATOR': return '#1e244d'
+      case 'STAIR': return '#261e45'
+      case 'BILLING': return '#2f2616'
+      default: return '#16243a'
+    }
+  }
   if (isRoomHighlighted(node)) {
     return node.nodeType === 'PHARMACY' ? '#a7f3d0' : '#ccfbf1'
   }
@@ -469,7 +486,7 @@ defineExpose({
 .map2d-wrap {
   width: 100%;
   height: 100%;
-  background: #ffffff;
+  background: var(--bg-card);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -477,7 +494,7 @@ defineExpose({
 
 .floor-tabs {
   padding: 9px 12px;
-  background: #f8fafc;
+  background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-light);
   display: flex;
   gap: 8px;
@@ -490,7 +507,7 @@ defineExpose({
   gap: 6px;
   padding: 6px 11px;
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--bg-card);
   border: 1px solid var(--border-strong);
   color: var(--text-secondary);
   font-size: 12px;
@@ -511,8 +528,8 @@ defineExpose({
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 99px;
-  background: #e0f2fe;
-  color: #0369a1;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .floor-tab.active .route-dot {
@@ -527,7 +544,7 @@ defineExpose({
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: #f1f5f9;
+  background: var(--bg-muted);
 }
 
 .blueprint-svg {
@@ -559,7 +576,7 @@ defineExpose({
 .blueprint-footer {
   padding: 8px 12px;
   border-top: 1px solid var(--border-light);
-  background: #ffffff;
+  background: var(--bg-card);
   display: flex;
   justify-content: space-between;
   align-items: center;

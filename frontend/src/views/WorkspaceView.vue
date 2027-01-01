@@ -4,9 +4,28 @@
     <header class="topbar">
       <div class="top-left">
         <div class="logo-box">医</div>
-        <div>
-          <div class="brand-name">智配医 ZhiPeiYi</div>
-        </div>
+        <div class="brand-name">智配医 ZhiPeiYi</div>
+        <!-- Sun / Moon Theme Switch right next to main title -->
+        <button
+          type="button"
+          class="theme-switch"
+          :class="{ dark: isDark }"
+          :title="isDark ? '切换为明亮模式' : '切换为黑暗模式'"
+          @click="toggleTheme"
+        >
+          <span class="theme-thumb"></span>
+          <span class="theme-icon sun" aria-label="明亮模式">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <circle cx="12" cy="12" r="4.5" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="theme-icon moon" aria-label="黑暗模式">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+        </button>
       </div>
 
       <!-- Active Visit FSM Progress Bar -->
@@ -193,6 +212,7 @@
                 :doctors="doctors"
                 :recommended-ids="recommendedDoctorIds"
                 :route-plan="activeRoute"
+                :is-dark="isDark"
                 @room-click="handleRoomClick"
               />
             </div>
@@ -296,6 +316,19 @@ import HospitalMap2D from '../components/HospitalMap2D.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
+
+// Dark / Light mode theme state
+const isDark = ref(localStorage.getItem('zpy_theme') === 'dark')
+
+function applyTheme(dark) {
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+  localStorage.setItem('zpy_theme', dark ? 'dark' : 'light')
+}
+
+function toggleTheme() {
+  isDark.value = !isDark.value
+  applyTheme(isDark.value)
+}
 
 // Layout drawer & resizable splitter state
 const workspaceBodyRef = ref(null)
@@ -784,6 +817,7 @@ function handleLogout() {
 }
 
 onMounted(() => {
+  applyTheme(isDark.value)
   loadInitialData()
 })
 
@@ -799,7 +833,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #eaf0f7;
+  background: var(--bg-workspace);
+  color: var(--text-main);
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 .workspace.is-dragging {
@@ -810,7 +846,7 @@ onBeforeUnmount(() => {
 .topbar {
   height: 58px;
   padding: 0 18px;
-  background: #ffffff;
+  background: var(--bg-card);
   border-bottom: 1px solid var(--border-light);
   display: flex;
   align-items: center;
@@ -818,12 +854,83 @@ onBeforeUnmount(() => {
   gap: 14px;
   flex-shrink: 0;
   z-index: 20;
+  transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
 .top-left {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* Sun / Moon pill switch right next to title */
+.theme-switch {
+  position: relative;
+  margin-left: 6px;
+  width: 62px;
+  height: 30px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: background 0.28s ease, border-color 0.28s ease;
+}
+
+.theme-switch.dark {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+.theme-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.28s ease;
+}
+
+.theme-switch.dark .theme-thumb {
+  transform: translateX(32px);
+  background: #0f172a;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
+}
+
+.theme-icon {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.theme-icon.sun {
+  color: #f59e0b;
+}
+
+.theme-icon.moon {
+  color: #64748b;
+}
+
+.theme-switch.dark .theme-icon.sun {
+  color: #64748b;
+}
+
+.theme-switch.dark .theme-icon.moon {
+  color: #38bdf8;
 }
 
 .logo-box {
@@ -850,7 +957,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: #f8fafc;
+  background: var(--bg-subtle);
   padding: 5px 12px;
   border-radius: 99px;
   border: 1px solid var(--border-light);
@@ -864,15 +971,15 @@ onBeforeUnmount(() => {
   border-radius: 99px;
 }
 .stage-pill.done {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--idle-soft);
+  color: #059669;
 }
 .stage-pill.active {
-  background: #0d9488;
+  background: var(--primary);
   color: #ffffff;
 }
 .stage-sep {
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
@@ -894,20 +1001,19 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 6px 12px;
   border-radius: 10px;
-  background: #f0fdfa;
-  border: 1px solid #99f6e4;
-  color: #0f766e;
+  background: var(--primary-soft);
+  border: 1px solid var(--primary);
+  color: var(--primary-dark);
   font-size: 12.5px;
   font-weight: 700;
 }
 .profile-trigger-box:hover {
-  background: #ccfbf1;
-  border-color: #0d9488;
+  filter: brightness(1.06);
 }
 .profile-trigger-box.incomplete {
-  background: #fffbeb;
+  background: var(--busy-soft);
   border: 1.5px solid #f59e0b;
-  color: #b45309;
+  color: #d97706;
   animation: amberPulse 2s infinite;
 }
 @keyframes amberPulse {
@@ -924,12 +1030,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
   padding: 4px 11px 4px 5px;
-  background: #f1f5f9;
+  background: var(--bg-muted);
+  color: var(--text-main);
   border-radius: 99px;
   cursor: pointer;
 }
 .user-chip:hover {
-  background: #e2e8f0;
+  filter: brightness(0.96);
 }
 
 .user-dot {
@@ -987,7 +1094,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   flex-shrink: 0;
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--bg-card);
   box-shadow: var(--shadow-sm);
   border: 0 solid transparent;
   transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
@@ -1013,7 +1120,7 @@ onBeforeUnmount(() => {
   height: 100%;
   display: flex;
   align-items: stretch;
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 14px;
   border: 1px solid var(--border-light);
   box-shadow: var(--shadow-sm);
@@ -1055,7 +1162,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   width: 42px;
   flex-shrink: 0;
-  background: #ffffff;
+  background: var(--bg-card);
   color: var(--primary-dark);
   font-weight: 800;
   transition: background 0.18s, color 0.18s, width 0.18s;
@@ -1068,23 +1175,23 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-sm);
 }
 .edge-strip-left:hover {
-  background: #f0fdfa;
-  border-color: #5eead4;
+  background: var(--primary-soft);
+  border-color: var(--primary);
   width: 46px;
 }
 
 .edge-strip-right {
   border-left: 1px solid var(--border-light);
-  background: linear-gradient(180deg, #f8fafc 0%, #f0f9ff 100%);
-  color: #0369a1;
+  background: var(--bg-subtle);
+  color: var(--accent);
 }
 .edge-strip-right:hover {
-  background: linear-gradient(180deg, #e0f2fe 0%, #ccfbf1 100%);
+  background: var(--accent-soft);
   width: 48px;
 }
 .edge-strip-right.has-route {
-  background: linear-gradient(180deg, #e0f2fe 0%, #cffafe 100%);
-  border-left: 2px solid #0284c7;
+  background: var(--accent-soft);
+  border-left: 2px solid var(--accent);
 }
 
 .strip-icon {
@@ -1136,20 +1243,20 @@ onBeforeUnmount(() => {
 
 .splitter-inner {
   width: 9px;
-  background: #f1f5f9;
+  background: var(--bg-subtle);
   border-left: 1px solid var(--border-light);
   border-right: 1px solid var(--border-light);
 }
 
 .splitter:hover {
-  background: rgba(13, 148, 136, 0.14);
+  background: rgba(13, 148, 136, 0.18);
 }
 
 .splitter-grip {
   width: 3px;
   height: 44px;
   border-radius: 99px;
-  background: #cbd5e1;
+  background: var(--border-strong);
   transition: background 0.15s, height 0.15s;
 }
 
@@ -1166,11 +1273,12 @@ onBeforeUnmount(() => {
   height: 100%;
   min-width: 320px;
   overflow: hidden;
+  background: var(--bg-card);
 }
 
 .map-toolbar {
   padding: 8px 12px;
-  background: #ffffff;
+  background: var(--bg-card);
   border-bottom: 1px solid var(--border-light);
   display: flex;
   align-items: center;
@@ -1189,7 +1297,7 @@ onBeforeUnmount(() => {
 
 .view-switch {
   display: inline-flex;
-  background: #f1f5f9;
+  background: var(--bg-muted);
   padding: 3px;
   border-radius: 9px;
 }
@@ -1203,9 +1311,9 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 .switch-btn.active {
-  background: #ffffff;
+  background: var(--bg-card);
   color: var(--primary-dark);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .preset-routes {
@@ -1218,18 +1326,18 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   font-size: 11.5px;
   font-weight: 700;
-  background: #e0f2fe;
-  color: #0369a1;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .preset-btn:hover {
-  background: #bae6fd;
+  filter: brightness(1.06);
 }
 .preset-btn.pharmacy {
-  background: #d1fae5;
-  color: #047857;
+  background: var(--idle-soft);
+  color: #10b981;
 }
 .preset-btn.pharmacy:hover {
-  background: #a7f3d0;
+  filter: brightness(1.06);
 }
 
 .custom-route-bar {
@@ -1244,7 +1352,8 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-strong);
   border-radius: 7px;
   font-size: 11px;
-  background: #f8fafc;
+  background: var(--bg-subtle);
+  color: var(--text-main);
 }
 
 .arrow-sep {
@@ -1261,14 +1370,14 @@ onBeforeUnmount(() => {
 .collapse-map-btn {
   padding: 5px 9px;
   border-radius: 8px;
-  background: #f1f5f9;
+  background: var(--bg-muted);
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 700;
 }
 .collapse-map-btn:hover {
-  background: #e2e8f0;
   color: var(--text-main);
+  filter: brightness(1.08);
 }
 
 .map-canvas-area {
@@ -1278,7 +1387,7 @@ onBeforeUnmount(() => {
 }
 
 .route-strip {
-  background: #ffffff;
+  background: var(--bg-card);
   border-top: 1px solid var(--border-light);
   padding: 9px 12px;
   display: flex;
@@ -1304,8 +1413,8 @@ onBeforeUnmount(() => {
 }
 
 .route-tag {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 800;
   padding: 2px 7px;
@@ -1340,7 +1449,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   padding: 4px 9px;
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--bg-subtle);
   border: 1px solid var(--border-light);
   font-size: 11px;
   color: var(--text-secondary);
