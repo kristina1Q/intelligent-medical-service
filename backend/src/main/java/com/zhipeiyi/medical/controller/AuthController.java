@@ -31,4 +31,12 @@ public class AuthController {
         Long userId = (Long) authentication.getPrincipal();
         return ApiResponse.ok(authService.getProfile(userId));
     }
+
+    @PutMapping("/profile")
+    public ApiResponse<AuthDtos.UserProfile> updateProfile(
+            Authentication authentication,
+            @Valid @RequestBody AuthDtos.UpdateProfileRequest request) {
+        Long userId = (Long) authentication.getPrincipal();
+        return ApiResponse.ok("个人资料保存成功", authService.updateProfile(userId, request));
+    }
 }

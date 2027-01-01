@@ -7,13 +7,33 @@ export const useAuthStore = defineStore('auth', {
     user: JSON.parse(localStorage.getItem('zpy_user') || 'null')
   }),
   getters: {
-    isAuthenticated: (state) => Boolean(state.token)
+    isAuthenticated: (state) => Boolean(state.token),
+    isProfileComplete: (state) => {
+      const u = state.user
+      if (!u) return false
+      if (typeof u.profileCompleted === 'boolean') return u.profileCompleted
+      return Boolean(
+        u.realName &&
+          u.realName.trim() &&
+          u.phone &&
+          u.phone.trim() &&
+          u.gender &&
+          u.gender.trim() &&
+          u.gender !== '未知' &&
+          u.age &&
+          Number(u.age) > 0
+      )
+    }
   },
   actions: {
     setSession(token, user) {
       this.token = token
       this.user = user
       localStorage.setItem('zpy_token', token)
+      localStorage.setItem('zpy_user', JSON.stringify(user))
+    },
+    setUser(user) {
+      this.user = user
       localStorage.setItem('zpy_user', JSON.stringify(user))
     },
     async login(username, password) {
@@ -29,8 +49,12 @@ export const useAuthStore = defineStore('auth', {
     async fetchMe() {
       if (!this.token) return null
       const res = await api.get('/auth/me')
-      this.user = res.data
-      localStorage.setItem('zpy_user', JSON.stringify(res.data))
+      this.setUser(res.data)
+      return res.data
+    },
+    async updateProfile(payload) {
+      const res = await api.put('/auth/profile', payload)
+      this.setUser(res.data)
       return res.data
     },
     logout() {

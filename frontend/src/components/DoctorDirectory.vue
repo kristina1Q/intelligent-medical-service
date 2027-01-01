@@ -8,7 +8,10 @@
           <span class="stat-busy">● 忙碌 {{ busyCount }} 位</span>
         </div>
       </div>
-      <span v-if="recommendedIds.length" class="badge badge-ai">AI 已标出 {{ recommendedIds.length }} 位</span>
+      <div class="header-right">
+        <span v-if="recommendedIds.length" class="badge badge-ai">AI 标出 {{ recommendedIds.length }}</span>
+        <button class="collapse-btn" title="收起医师侧边栏" @click="$emit('close')">‹ 收起</button>
+      </div>
     </div>
 
     <div class="filter-bar">
@@ -75,7 +78,7 @@ const props = defineProps({
   selectedDoctorId: { type: Number, default: null }
 })
 
-defineEmits(['select-doctor'])
+defineEmits(['select-doctor', 'close'])
 
 const filter = ref('ALL')
 
@@ -106,11 +109,30 @@ const filteredDoctors = computed(() => {
 <style scoped>
 .doctor-panel {
   background: var(--bg-card);
-  border-right: 1px solid var(--border-light);
   display: flex;
   flex-direction: column;
   height: 100%;
+  width: 100%;
   overflow: hidden;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.collapse-btn {
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.collapse-btn:hover {
+  background: #e2e8f0;
+  color: var(--text-main);
 }
 
 .panel-header {

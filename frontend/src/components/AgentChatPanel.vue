@@ -62,7 +62,7 @@
                   </div>
                 </div>
                 <button class="btn btn-accent btn-sm" @click="$emit('apply-route', msg.meta.routePlan)">
-                  3D/2D 演示
+                  🗺️ 查看路线
                 </button>
               </div>
             </div>

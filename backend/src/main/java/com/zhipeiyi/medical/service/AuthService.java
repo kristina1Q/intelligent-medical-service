@@ -6,6 +6,7 @@ import com.zhipeiyi.medical.entity.User;
 import com.zhipeiyi.medical.repository.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
@@ -19,6 +20,7 @@ public class AuthService {
         this.jwtUtil = jwtUtil;
     }
 
+    @Transactional
     public AuthDtos.AuthResult register(AuthDtos.RegisterRequest req) {
         String username = req.getUsername().trim();
         if (userRepository.existsByUsername(username)) {
@@ -27,10 +29,10 @@ public class AuthService {
         User user = new User();
         user.setUsername(username);
         user.setPasswordHash(passwordEncoder.encode(req.getPassword()));
-        user.setRealName(req.getRealName().trim());
+        user.setRealName(req.getRealName() != null ? req.getRealName().trim() : "");
         user.setPhone(req.getPhone() != null ? req.getPhone().trim() : "");
-        user.setGender(req.getGender() != null && !req.getGender().isBlank() ? req.getGender() : "未知");
-        user.setAge(req.getAge() != null ? req.getAge() : 25);
+        user.setGender(req.getGender() != null ? req.getGender().trim() : "");
+        user.setAge(req.getAge());
         user.setRole("PATIENT");
         User saved = userRepository.save(user);
         String token = jwtUtil.generateToken(saved.getId(), saved.getUsername(), saved.getRealName());
@@ -53,7 +55,31 @@ public class AuthService {
         return toProfile(user);
     }
 
+    @Transactional
+    public AuthDtos.UserProfile updateProfile(Long userId, AuthDtos.UpdateProfileRequest req) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("用户不存在"));
+        user.setRealName(req.getRealName().trim());
+        user.setPhone(req.getPhone().trim());
+        user.setGender(req.getGender().trim());
+        user.setAge(req.getAge());
+        User saved = userRepository.save(user);
+        return toProfile(saved);
+    }
+
     private AuthDtos.UserProfile toProfile(User u) {
-        return new AuthDtos.UserProfile(u.getId(), u.getUsername(), u.getRealName(), u.getPhone(), u.getGender(), u.getAge());
+        boolean completed = u.getRealName() != null && !u.getRealName().isBlank()
+                && u.getPhone() != null && !u.getPhone().isBlank()
+                && u.getGender() != null && !u.getGender().isBlank() && !"未知".equals(u.getGender())
+                && u.getAge() != null && u.getAge() > 0;
+        return new AuthDtos.UserProfile(
+                u.getId(),
+                u.getUsername(),
+                u.getRealName() != null ? u.getRealName() : "",
+                u.getPhone() != null ? u.getPhone() : "",
+                u.getGender() != null ? u.getGender() : "",
+                u.getAge(),
+                completed
+        );
     }
 }
