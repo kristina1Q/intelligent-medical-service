@@ -8,4 +8,5 @@ import java.util.Optional;
 public interface VisitOrderRepository extends JpaRepository<VisitOrder, Long> {
     List<VisitOrder> findByUserIdOrderByCreatedAtDesc(Long userId);
     Optional<VisitOrder> findFirstByUserIdOrderByCreatedAtDesc(Long userId);
+    List<VisitOrder> findByUserIdAndFsmStateInOrderByCreatedAtDesc(Long userId, List<String> states);
 }

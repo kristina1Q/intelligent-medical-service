@@ -1,14 +1,20 @@
 package com.zhipeiyi.medical.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zhipeiyi.medical.dto.AgentDtos;
 import com.zhipeiyi.medical.dto.RouteDtos;
 import com.zhipeiyi.medical.dto.VisitDtos;
+import com.zhipeiyi.medical.entity.ChatMessage;
 import com.zhipeiyi.medical.entity.Doctor;
 import com.zhipeiyi.medical.entity.Prescription;
 import com.zhipeiyi.medical.entity.PrescriptionItem;
 import com.zhipeiyi.medical.entity.VisitOrder;
+import com.zhipeiyi.medical.repository.ChatMessageRepository;
 import com.zhipeiyi.medical.repository.DoctorRepository;
 import com.zhipeiyi.medical.repository.PrescriptionRepository;
 import com.zhipeiyi.medical.repository.VisitOrderRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,26 +27,77 @@ import java.util.UUID;
 
 @Service
 public class VisitWorkflowService {
+    private static final Logger log = LoggerFactory.getLogger(VisitWorkflowService.class);
+
     private final DoctorRepository doctorRepository;
     private final VisitOrderRepository visitOrderRepository;
     private final PrescriptionRepository prescriptionRepository;
+    private final ChatMessageRepository chatMessageRepository;
     private final RouteEngineService routeEngineService;
+    private final ObjectMapper objectMapper;
 
     public VisitWorkflowService(
             DoctorRepository doctorRepository,
             VisitOrderRepository visitOrderRepository,
             PrescriptionRepository prescriptionRepository,
-            RouteEngineService routeEngineService) {
+            ChatMessageRepository chatMessageRepository,
+            RouteEngineService routeEngineService,
+            ObjectMapper objectMapper) {
         this.doctorRepository = doctorRepository;
         this.visitOrderRepository = visitOrderRepository;
         this.prescriptionRepository = prescriptionRepository;
+        this.chatMessageRepository = chatMessageRepository;
         this.routeEngineService = routeEngineService;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
     public VisitDtos.VisitFlowResult registerVisit(Long userId, VisitDtos.RegisterVisitRequest req) {
         Doctor doctor = doctorRepository.findById(req.getDoctorId())
                 .orElseThrow(() -> new IllegalArgumentException("所选医师不存在"));
+
+        // Requirement 5: Prevent same patient from repeatedly inflating queue count
+        List<VisitOrder> activeOrders = visitOrderRepository.findByUserIdAndFsmStateInOrderByCreatedAtDesc(
+                userId, List.of("REGISTERED", "PHARMACY_READY")
+        );
+
+        // If the patient already has an active registration with the SAME doctor, reuse it idempotently!
+        Optional<VisitOrder> sameDoctorActive = activeOrders.stream()
+                .filter(v -> v.getDoctorId().equals(doctor.getId()) && "REGISTERED".equals(v.getFsmState()))
+                .findFirst();
+
+        if (sameDoctorActive.isPresent()) {
+            VisitOrder existingOrder = sameDoctorActive.get();
+            RouteDtos.RoutePlanResult route = routeEngineService.planRoute(
+                    "F1_LOBBY",
+                    doctor.getNodeId(),
+                    "大厅 → " + doctor.getDepartmentName() + " " + doctor.getRoomCode() + "（" + doctor.getName() + "）"
+            );
+            String summary = String.format(
+                    "您已挂过【%s · %s（%s）】的号（挂号单：%s），无需重复挂号，候诊人数不会重复累计。" +
+                    "已为您重新展示从【1F 门诊大厅】前往【%dF %s】的路线（约 %.1f 米）。",
+                    doctor.getDepartmentName(), doctor.getName(), doctor.getTitle(),
+                    existingOrder.getOrderNo(), doctor.getFloor(), doctor.getRoomCode(), route.getTotalDistanceM()
+            );
+
+            VisitDtos.VisitFlowResult res = new VisitDtos.VisitFlowResult();
+            res.setVisitOrder(existingOrder);
+            res.setRoutePlan(route);
+            res.setAgentSummary(summary);
+            persistWorkflowAssistantMessage(userId, summary, route, null, false);
+            return res;
+        }
+
+        // If switching from another unfinished REGISTERED doctor, release the previous doctor's queue spot first
+        for (VisitOrder oldOrder : activeOrders) {
+            if ("REGISTERED".equals(oldOrder.getFsmState())) {
+                releaseDoctorQueue(oldOrder.getDoctorId());
+                oldOrder.setFsmState("CANCELLED");
+                oldOrder.setUpdatedAt(LocalDateTime.now());
+                visitOrderRepository.save(oldOrder);
+            }
+        }
+
         if (doctor.getRemainSlots() <= 0) {
             throw new IllegalStateException("该医师当前号源已满，请选择其他空闲医师");
         }
@@ -62,7 +119,9 @@ public class VisitWorkflowService {
         order.setDepartmentName(doctor.getDepartmentName());
         order.setRoomCode(doctor.getRoomCode());
         order.setClinicNodeId(doctor.getNodeId());
-        order.setSymptomSummary(req.getSymptomSummary() != null ? req.getSymptomSummary() : "门诊常规就诊");
+        order.setSymptomSummary(req.getSymptomSummary() != null && !req.getSymptomSummary().isBlank()
+                ? req.getSymptomSummary().trim()
+                : "门诊常规就诊");
         order.setRegFee(doctor.getConsultationFee());
         order.setRegPayStatus("PAID");
         order.setFsmState("REGISTERED");
@@ -74,16 +133,19 @@ public class VisitWorkflowService {
                 "大厅 → " + doctor.getDepartmentName() + " " + doctor.getRoomCode() + "（" + doctor.getName() + "）"
         );
 
-        VisitDtos.VisitFlowResult res = new VisitDtos.VisitFlowResult();
-        res.setVisitOrder(order);
-        res.setRoutePlan(route);
-        res.setAgentSummary(String.format(
+        String summary = String.format(
                 "已为您成功挂号【%s · %s（%s）】，诊室位于 %dF %s，挂号费 ¥%.2f（已确认）。" +
-                "我已为您规划好从【1F 门诊大厅】前往【%s】的3D/2D导航路线（全程约 %.1f 米，预计 %d 秒），请跟随蓝色光轨前往就诊。",
+                "我已为您规划好从【1F 门诊大厅】前往【%s】的3D/2D导航路线（全程约 %.1f 米，预计 %d 秒），请点击「查看路线」前往就诊。",
                 doctor.getDepartmentName(), doctor.getName(), doctor.getTitle(),
                 doctor.getFloor(), doctor.getRoomCode(), doctor.getConsultationFee(),
                 doctor.getRoomCode(), route.getTotalDistanceM(), route.getEstimatedWalkSec()
-        ));
+        );
+
+        VisitDtos.VisitFlowResult res = new VisitDtos.VisitFlowResult();
+        res.setVisitOrder(order);
+        res.setRoutePlan(route);
+        res.setAgentSummary(summary);
+        persistWorkflowAssistantMessage(userId, summary, route, null, false);
         return res;
     }
 
@@ -97,6 +159,11 @@ public class VisitWorkflowService {
         } else {
             order = visitOrderRepository.findFirstByUserIdOrderByCreatedAtDesc(userId)
                     .orElseThrow(() -> new IllegalArgumentException("请先挂号一位医师后再进行取药与处方结算"));
+        }
+
+        // Release the waiting queue slot once consultation finishes
+        if ("REGISTERED".equals(order.getFsmState())) {
+            releaseDoctorQueue(order.getDoctorId());
         }
 
         Optional<Prescription> existing = prescriptionRepository.findByVisitOrderId(order.getId());
@@ -113,8 +180,8 @@ public class VisitWorkflowService {
         );
 
         StringBuilder summary = new StringBuilder();
-        summary.append(String.format("【%s %s】已为您完成面诊并开具电子处方（诊断：%s），并已为您规划从【%s】前往【1F 中心取药房】的取药路线（约 %.1f 米）。\n\n",
-                order.getDepartmentName(), order.getDoctorName(), rx.getDiagnosis(), order.getRoomCode(), route.getTotalDistanceM()));
+        summary.append(String.format("【%s %s】已为您完成面诊并开具电子处方（处方号：%s，诊断：%s），并已为您规划从【%s】前往【1F 中心取药房】的取药路线（约 %.1f 米）。\n\n",
+                order.getDepartmentName(), order.getDoctorName(), rx.getRxNo(), rx.getDiagnosis(), order.getRoomCode(), route.getTotalDistanceM()));
         summary.append("以下是您本次处方的全部药品功效与金额明细：\n");
         int i = 1;
         for (PrescriptionItem item : rx.getItems()) {
@@ -125,11 +192,13 @@ public class VisitWorkflowService {
         summary.append(String.format("\n处方药费合计：**¥%.2f**。请点击下方或弹窗完成**在线缴费**，缴费后凭电子凭证至【%s】取药。",
                 rx.getTotalAmount(), rx.getPharmacyWindow()));
 
+        String summaryStr = summary.toString();
         VisitDtos.VisitFlowResult res = new VisitDtos.VisitFlowResult();
         res.setVisitOrder(order);
         res.setPrescription(rx);
         res.setRoutePlan(route);
-        res.setAgentSummary(summary.toString());
+        res.setAgentSummary(summaryStr);
+        persistWorkflowAssistantMessage(userId, summaryStr, route, rx, !"PAID".equalsIgnoreCase(rx.getPayStatus()));
         return res;
     }
 
@@ -158,14 +227,17 @@ public class VisitWorkflowService {
                 ? routeEngineService.planRoute(order.getClinicNodeId(), "F1_PHARMACY", order.getRoomCode() + " → 1F 中心取药房")
                 : routeEngineService.planRoute("F1_LOBBY", "F1_PHARMACY", "大厅 → 1F 中心取药房");
 
+        String summary = String.format(
+                "在线缴费成功！已通过【%s】实付药费 **¥%.2f**（处方号：%s）。\n请前往【%s】扫码领取药品。如有任何用药禁忌、服用时间或院内路线问题，随时可以问我！",
+                formatPayMethod(rx.getPaymentMethod()), rx.getTotalAmount(), rx.getRxNo(), rx.getPharmacyWindow()
+        );
+
         VisitDtos.VisitFlowResult res = new VisitDtos.VisitFlowResult();
         res.setVisitOrder(order);
         res.setPrescription(rx);
         res.setRoutePlan(route);
-        res.setAgentSummary(String.format(
-                "在线缴费成功！已通过【%s】实付药费 **¥%.2f**（处方号：%s）。\n请前往【%s】扫码领取药品。如有任何用药禁忌、服用时间或院内路线问题，随时可以问我！",
-                formatPayMethod(rx.getPaymentMethod()), rx.getTotalAmount(), rx.getRxNo(), rx.getPharmacyWindow()
-        ));
+        res.setAgentSummary(summary);
+        persistWorkflowAssistantMessage(userId, summary, route, rx, false);
         return res;
     }
 
@@ -179,6 +251,40 @@ public class VisitWorkflowService {
 
     public Optional<Prescription> getLatestPrescription(Long userId) {
         return prescriptionRepository.findFirstByUserIdOrderByCreatedAtDesc(userId);
+    }
+
+    private void releaseDoctorQueue(Long doctorId) {
+        doctorRepository.findById(doctorId).ifPresent(doc -> {
+            int nextQueue = Math.max(0, doc.getQueueCount() - 1);
+            doc.setQueueCount(nextQueue);
+            doc.setEstWaitMin(nextQueue == 0 ? 3 : Math.max(3, nextQueue * 4));
+            if (nextQueue < 4) {
+                doc.setStatus("IDLE");
+            }
+            doctorRepository.save(doc);
+        });
+    }
+
+    private void persistWorkflowAssistantMessage(Long userId, String content,
+                                                 RouteDtos.RoutePlanResult route,
+                                                 Prescription rx,
+                                                 boolean triggerPayment) {
+        try {
+            AgentDtos.AgentChatResponse meta = new AgentDtos.AgentChatResponse();
+            meta.setReply(content);
+            meta.setRoutePlan(route);
+            meta.setPrescription(rx);
+            meta.setTriggerPaymentModal(triggerPayment);
+
+            ChatMessage msg = new ChatMessage();
+            msg.setUserId(userId);
+            msg.setRole("assistant");
+            msg.setContent(content);
+            msg.setActionJson(objectMapper.writeValueAsString(meta));
+            chatMessageRepository.save(msg);
+        } catch (Exception e) {
+            log.warn("Failed to persist workflow assistant message: {}", e.getMessage());
+        }
     }
 
     private Prescription createTailoredPrescription(VisitOrder order) {

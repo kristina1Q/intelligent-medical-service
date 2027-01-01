@@ -9,6 +9,7 @@ import com.zhipeiyi.medical.entity.*;
 import com.zhipeiyi.medical.repository.ChatMessageRepository;
 import com.zhipeiyi.medical.repository.DoctorRepository;
 import com.zhipeiyi.medical.repository.MapNodeRepository;
+import com.zhipeiyi.medical.repository.UserRepository;
 import com.zhipeiyi.medical.repository.VisitOrderRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,7 +22,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Service
 public class LlmAgentService {
@@ -30,6 +30,7 @@ public class LlmAgentService {
     private final HospitalDataService hospitalDataService;
     private final RouteEngineService routeEngineService;
     private final VisitWorkflowService visitWorkflowService;
+    private final UserRepository userRepository;
     private final DoctorRepository doctorRepository;
     private final MapNodeRepository mapNodeRepository;
     private final VisitOrderRepository visitOrderRepository;
@@ -45,6 +46,7 @@ public class LlmAgentService {
             HospitalDataService hospitalDataService,
             RouteEngineService routeEngineService,
             VisitWorkflowService visitWorkflowService,
+            UserRepository userRepository,
             DoctorRepository doctorRepository,
             MapNodeRepository mapNodeRepository,
             VisitOrderRepository visitOrderRepository,
@@ -57,6 +59,7 @@ public class LlmAgentService {
         this.hospitalDataService = hospitalDataService;
         this.routeEngineService = routeEngineService;
         this.visitWorkflowService = visitWorkflowService;
+        this.userRepository = userRepository;
         this.doctorRepository = doctorRepository;
         this.mapNodeRepository = mapNodeRepository;
         this.visitOrderRepository = visitOrderRepository;
@@ -71,7 +74,9 @@ public class LlmAgentService {
     }
 
     public List<ChatMessage> getHistory(Long userId) {
-        return chatMessageRepository.findTop40ByUserIdOrderByCreatedAtAsc(userId);
+        List<ChatMessage> recent = new ArrayList<>(chatMessageRepository.findTop40ByUserIdOrderByIdDesc(userId));
+        Collections.reverse(recent);
+        return recent;
     }
 
     public void clearHistory(Long userId) {
@@ -84,13 +89,14 @@ public class LlmAgentService {
             throw new IllegalArgumentException("请输入您的咨询内容");
         }
 
-        // Save user message
+        // Save user message first so it's included in history
         ChatMessage userMsg = new ChatMessage();
         userMsg.setUserId(userId);
         userMsg.setRole("user");
         userMsg.setContent(userText);
         chatMessageRepository.save(userMsg);
 
+        User currentUser = userRepository.findById(userId).orElse(null);
         List<Doctor> allDoctors = doctorRepository.findAllByOrderByIdAsc();
         Optional<VisitOrder> latestVisit = visitOrderRepository.findFirstByUserIdOrderByCreatedAtDesc(userId);
         Optional<Prescription> latestRx = visitWorkflowService.getLatestPrescription(userId);
@@ -104,18 +110,17 @@ public class LlmAgentService {
             RouteDtos.RoutePlanResult erRoute = routeEngineService.planRoute("F1_LOBBY", "F1_ER", "紧急路线：大厅 → 1F 急诊绿色通道");
             response.setRoutePlan(erRoute);
             String reply = "⚠️ **急危重症安全预警**：您描述的症状可能涉及急性高危情况（如急性胸痛/严重呼吸困难/意识障碍/大出血），**请立即停止普通挂号，马上前往 1F 急诊绿色通道或拨打 120！**\n\n"
-                    + "我已为您在 3D/2D 地图上高亮标注了从【1F 门诊大厅】直达【1F 急诊绿色通道】的最快路线（约 " + erRoute.getTotalDistanceM() + " 米）。";
+                    + "我已为您规划了从【1F 门诊大厅】直达【1F 急诊绿色通道】的最快路线（约 " + erRoute.getTotalDistanceM() + " 米），请点击「查看路线」。";
             response.setReply(reply);
             response.setQuickReplies(List.of("查看急诊路线", "改为普通症状咨询"));
             saveAssistantMessage(userId, response);
             return response;
         }
 
-        // 2. Analyze user intent & compute structured hospital actions (doctors, A* route, prescription/payment)
+        // 2. Analyze user intent & compute structured hospital actions
         String intent = detectIntent(userText);
         response.setDetectedIntent(intent);
 
-        // Pharmacy / settlement / payment intent
         if ("PHARMACY_SETTLE".equals(intent) || "PAYMENT".equals(intent)) {
             if (latestVisit.isPresent()) {
                 VisitDtos.VisitFlowResult flow = visitWorkflowService.completeConsultationAndPrescribe(userId, latestVisit.get().getId());
@@ -127,13 +132,11 @@ public class LlmAgentService {
                 }
                 latestRx = Optional.of(rx);
             } else {
-                // If user asks directly about pharmacy route without visit, show route from 201 to pharmacy as reference
                 RouteDtos.RoutePlanResult refRoute = routeEngineService.planRoute("F1_LOBBY", "F1_PHARMACY", "大厅 → 1F 中心取药房");
                 response.setRoutePlan(refRoute);
             }
         }
 
-        // Route intent
         if ("ROUTE".equals(intent)) {
             RouteDtos.RoutePlanResult planned = resolveRequestedRoute(userText, allDoctors, latestVisit.orElse(null), request.getCurrentNodeId());
             if (planned != null) {
@@ -141,7 +144,6 @@ public class LlmAgentService {
             }
         }
 
-        // Symptom triage / doctor recommendation intent
         if ("TRIAGE".equals(intent) || "GENERAL".equals(intent)) {
             List<Doctor> matched = recommendIdleDoctors(userText, allDoctors);
             if (!matched.isEmpty()) {
@@ -156,8 +158,8 @@ public class LlmAgentService {
             }
         }
 
-        // 3. Call Orevx LLM with complete hospital local simulation context + computed real-time facts
-        String llmReply = callOrevxLlm(userId, userText, allDoctors, latestVisit.orElse(null), latestRx.orElse(null), response);
+        // 3. Call Orevx LLM with FULL multi-turn conversation history + patient profile + active visit & prescription
+        String llmReply = callOrevxLlm(userId, currentUser, allDoctors, latestVisit.orElse(null), latestRx.orElse(null), response);
         if (llmReply == null || llmReply.isBlank()) {
             llmReply = buildFallbackReply(userText, response, latestVisit.orElse(null), latestRx.orElse(null));
         }
@@ -168,7 +170,7 @@ public class LlmAgentService {
         return response;
     }
 
-    private String callOrevxLlm(Long userId, String userText, List<Doctor> allDoctors,
+    private String callOrevxLlm(Long userId, User currentUser, List<Doctor> allDoctors,
                                 VisitOrder activeVisit, Prescription activeRx,
                                 AgentDtos.AgentChatResponse computed) {
         if (apiKey == null || apiKey.isBlank()) {
@@ -176,29 +178,38 @@ public class LlmAgentService {
             return null;
         }
         try {
-            String systemPrompt = buildSystemPrompt(allDoctors, activeVisit, activeRx, computed);
+            String systemPrompt = buildSystemPrompt(currentUser, allDoctors, activeVisit, activeRx, computed);
 
             List<Map<String, String>> messages = new ArrayList<>();
             messages.add(Map.of("role", "system", "content", systemPrompt));
 
-            // Append last 6 messages for conversation continuity (excluding current user message already at tail)
-            List<ChatMessage> history = chatMessageRepository.findTop40ByUserIdOrderByCreatedAtAsc(userId);
-            int start = Math.max(0, history.size() - 7);
+            // Load up to the 14 most recent turns in chronological order
+            List<ChatMessage> history = getHistory(userId);
+            int start = Math.max(0, history.size() - 14);
             for (int i = start; i < history.size(); i++) {
                 ChatMessage m = history.get(i);
-                messages.add(Map.of("role", m.getRole(), "content", m.getContent()));
+                if (m.getContent() == null || m.getContent().isBlank()) continue;
+                String role = "assistant".equals(m.getRole()) ? "assistant" : "user";
+                // Merge consecutive identical roles cleanly to satisfy strict chat-completions parsers
+                if (messages.size() > 1 && messages.get(messages.size() - 1).get("role").equals(role)) {
+                    Map<String, String> prev = messages.get(messages.size() - 1);
+                    messages.set(messages.size() - 1, Map.of("role", role, "content", prev.get("content") + "\n" + m.getContent()));
+                } else {
+                    messages.add(Map.of("role", role, "content", m.getContent()));
+                }
             }
 
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("model", model);
             payload.put("messages", messages);
             payload.put("temperature", 0.45);
-            payload.put("max_tokens", 900);
+            // Generous max_tokens so reasoning models never exhaust budget before emitting final answer
+            payload.put("max_tokens", 2800);
 
             String jsonBody = objectMapper.writeValueAsString(payload);
             HttpRequest httpReq = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/chat/completions"))
-                    .timeout(Duration.ofSeconds(40))
+                    .timeout(Duration.ofSeconds(45))
                     .header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
@@ -209,10 +220,13 @@ public class LlmAgentService {
                 JsonNode root = objectMapper.readTree(httpResp.body());
                 JsonNode choices = root.path("choices");
                 if (choices.isArray() && !choices.isEmpty()) {
-                    String content = choices.get(0).path("message").path("content").asText("");
+                    JsonNode msgNode = choices.get(0).path("message");
+                    String content = msgNode.path("content").asText("");
                     if (!content.isBlank()) {
                         return content.trim();
                     }
+                    log.warn("Orevx LLM returned empty content (finish_reason={})",
+                            choices.get(0).path("finish_reason").asText("unknown"));
                 }
             } else {
                 log.warn("Orevx LLM non-2xx status {}: {}", httpResp.statusCode(), httpResp.body());
@@ -223,38 +237,35 @@ public class LlmAgentService {
         return null;
     }
 
-    private String buildSystemPrompt(List<Doctor> allDoctors, VisitOrder activeVisit,
+    private String buildSystemPrompt(User currentUser, List<Doctor> allDoctors, VisitOrder activeVisit,
                                      Prescription activeRx, AgentDtos.AgentChatResponse computed) {
         StringBuilder sb = new StringBuilder();
-        sb.append("你是“智配医（ZhiPeiYi）”医院通用服务智能体，负责为患者提供：症状初步分诊分析、空闲医师推荐、院内3D/2D精准路线导航解答、挂号与缴费流程说明、以及处方用药功效/用法/金额咨询。\n");
+        sb.append("你是“智配医（ZhiPeiYi）”医院通用服务智能体，负责为患者提供：症状初步分诊分析、空闲医师推荐、院内3D/2D精准路线导航解答、挂号与缴费流程说明、以及处方用药功效/用法/联合用药禁忌咨询。\n");
         sb.append("【严格遵守原则】\n");
-        sb.append("1. 必须基于以下本院真实模拟数据进行回答，不得编造不存在的诊室、医生或药品价格。\n");
-        sb.append("2. 推荐医生时，必须优先推荐【空闲 IDLE】医师，明确说明其姓名、职称、科室、诊室位置和候诊时间，并提醒患者可点击医师卡片查看详情并一键挂号；同科室若存在忙碌医师也可简要对比说明。\n");
-        sb.append("3. 回答路线问题时，严格按照系统A*路径引擎计算的楼层、电梯与步数给出清晰分步指引。\n");
-        sb.append("4. 当患者完成面诊或取药/缴费时，务必清晰列出处方中【每一种药品的名称、功效、用法用量与金额（小计）及总金额】，并在结尾提示患者通过弹出的在线缴费框完成缴费。\n");
-        sb.append("5. 回答简洁清晰、重点加粗、温柔专业，并在涉及病情分析时附一句温和免责提示（仅供导诊参考，不替代执业医师诊断）。\n\n");
+        sb.append("1. 你必须结合下方【完整上下文】（患者信息、历史对话、当前挂号单与电子处方药品明细、全院医师实时状态与路网）进行连贯回答。\n");
+        sb.append("2. 当患者追问“这些药能一起吃吗”、“有什么禁忌”、“饭前还是饭后吃”时，直接针对下方【当前患者电子处方】中的具体药品逐一分析联合服用安全性、服用时间间隔与注意事项，绝不要反问患者开了什么药或重复自我介绍。\n");
+        sb.append("3. 推荐医生时优先推荐【空闲 IDLE】医师，说明姓名、职称、科室、诊室位置和候诊时间。\n");
+        sb.append("4. 回答路线问题时严格依据下方A*路径引擎给出的分步指引。\n");
+        sb.append("5. 回答清晰精炼、重点加粗、专业温和。\n\n");
+
+        if (currentUser != null && currentUser.getRealName() != null && !currentUser.getRealName().isBlank()) {
+            sb.append(String.format("【当前患者资料】姓名：%s，性别：%s，年龄：%s 岁\n\n",
+                    currentUser.getRealName(),
+                    currentUser.getGender() != null ? currentUser.getGender() : "未知",
+                    currentUser.getAge() != null ? currentUser.getAge() : "未知"));
+        }
 
         sb.append("【本院楼层地形布局】\n");
-        sb.append("- 1F：门诊大厅入口(F1_LOBBY)、智能导诊台(F1_TRIAGE)、挂号收费处(F1_BILLING，西侧)、中心取药房(F1_PHARMACY，东侧1-4号窗口)、急诊绿色通道(F1_ER，西北)、主电梯厅(F1_ELEV，中央北侧)、东侧楼梯间(F1_STAIR)。\n");
-        sb.append("- 2F（内科诊区）：201呼吸内科、202呼吸内科专家室、203消化内科、204心血管内科、205全科门诊、206检验科/抽血室、2F主电梯厅与候诊大厅。\n");
+        sb.append("- 1F：门诊大厅入口、智能导诊台、挂号收费处、中心取药房(1-4号窗口)、急诊绿色通道、主电梯厅、东侧楼梯间。\n");
+        sb.append("- 2F（内科诊区）：201呼吸内科、202呼吸内科专家室、203消化内科、204心血管内科、205全科门诊、206检验科/抽血室、2F主电梯厅。\n");
         sb.append("- 3F（外科专科与影像）：301骨科、302皮肤科、303耳鼻喉科、304神经内科、305儿科、306影像科(CT/B超)、3F主电梯厅。\n\n");
-
-        sb.append("【本院挂号与就诊标准流程】\n");
-        sb.append("1. 描述症状 -> 2. 智能分诊并推荐空闲医师 -> 3. 点击医师卡片查看信息并一键在线挂号 -> 4. 跟随3D/2D路线从1F大厅前往目标诊室 -> 5. 面诊结束生成处方并查看诊室至1F中心取药房路线 -> 6. 核对每种药品功效与金额后在线缴费 -> 7. 1F中心取药房凭单取药。\n\n");
 
         sb.append("【实时全院医师状态表】\n");
         for (Doctor d : allDoctors) {
-            sb.append(String.format("- %s（%s | %s | %dF %s | 状态:%s | 候诊:%d人约%d分钟 | 挂号费:¥%.2f | 擅长:%s）\n",
+            sb.append(String.format("- %s（%s | %s | %dF %s | %s | 候诊:%d人约%d分钟 | ¥%.2f | 擅长:%s）\n",
                     d.getName(), d.getTitle(), d.getDepartmentName(), d.getFloor(), d.getRoomCode(),
                     "IDLE".equalsIgnoreCase(d.getStatus()) ? "空闲" : "忙碌",
                     d.getQueueCount(), d.getEstWaitMin(), d.getConsultationFee(), d.getSpecialty()));
-        }
-
-        sb.append("\n【医院常用药品知识库】\n");
-        for (Map<String, Object> med : hospitalDataService.getMedicationCatalog()) {
-            sb.append(String.format("- %s（%s，¥%s）：功效=%s；用法=%s；注意=%s\n",
-                    med.get("name"), med.get("spec"), med.get("price"),
-                    med.get("efficacy"), med.get("dosage"), med.get("caution")));
         }
 
         if (activeVisit != null) {
@@ -264,18 +275,19 @@ public class LlmAgentService {
         }
 
         if (activeRx != null) {
-            sb.append(String.format("\n【当前患者电子处方（%s，状态：%s，总金额：¥%.2f，取药窗：%s）】\n",
-                    activeRx.getRxNo(), "PAID".equals(activeRx.getPayStatus()) ? "已缴费" : "待缴费",
+            sb.append(String.format("\n【当前患者电子处方（%s，诊断：%s，状态：%s，总金额：¥%.2f，取药窗：%s）】\n",
+                    activeRx.getRxNo(), activeRx.getDiagnosis(),
+                    "PAID".equals(activeRx.getPayStatus()) ? "已缴费" : "待缴费",
                     activeRx.getTotalAmount(), activeRx.getPharmacyWindow()));
             for (PrescriptionItem item : activeRx.getItems()) {
-                sb.append(String.format("  * %s（%s ×%d，单价¥%.2f，小计¥%.2f）：功效=%s；用法=%s；注意=%s\n",
+                sb.append(String.format("  * %s（%s ×%d，单价¥%.2f，小计¥%.2f）：功效=%s；用法=%s；禁忌/注意=%s\n",
                         item.getDrugName(), item.getSpecification(), item.getQuantity(),
                         item.getUnitPrice(), item.getSubtotal(), item.getEfficacy(), item.getDosage(), item.getCaution()));
             }
         }
 
         if (!computed.getRecommendedDoctors().isEmpty()) {
-            sb.append("\n【本次系统筛选出的优先空闲医师（前端将同步展示可点击推荐卡片）】\n");
+            sb.append("\n【本次系统筛选出的优先空闲医师】\n");
             for (Doctor d : computed.getRecommendedDoctors()) {
                 sb.append(String.format("  -> %s（%s，%s，%s，状态:%s，候诊%d分钟）\n",
                         d.getName(), d.getTitle(), d.getDepartmentName(), d.getRoomCode(),
@@ -285,7 +297,7 @@ public class LlmAgentService {
 
         if (computed.getRoutePlan() != null) {
             RouteDtos.RoutePlanResult r = computed.getRoutePlan();
-            sb.append(String.format("\n【本次系统A*路径引擎已规划路线（前端3D/2D地图将同步高亮动画演示）】\n路线：%s，全程 %.1f 米，预计 %d 秒。\n分步指引：\n",
+            sb.append(String.format("\n【本次A*路径引擎已规划路线】%s，全程 %.1f 米，预计 %d 秒。\n",
                     r.getRouteLabel(), r.getTotalDistanceM(), r.getEstimatedWalkSec()));
             for (RouteDtos.RouteStep step : r.getSteps()) {
                 sb.append("  ").append(step.getStepIndex()).append(". ").append(step.getInstruction()).append("\n");
@@ -293,7 +305,7 @@ public class LlmAgentService {
         }
 
         if (computed.isTriggerPaymentModal()) {
-            sb.append("\n【重要提示】系统已准备在前端弹出在线缴费框，请你在回复中逐项说明上述处方中每种药品的功效与金额，最后引导患者在弹出的缴费框中完成在线缴费。\n");
+            sb.append("\n【重要提示】系统已准备弹出在线缴费框，请逐项说明上述处方中每种药品的功效与金额，最后提示患者完成在线缴费。\n");
         }
 
         return sb.toString();
@@ -308,6 +320,11 @@ public class LlmAgentService {
     }
 
     private String detectIntent(String text) {
+        if (containsAny(text, "功效", "怎么吃", "用法", "副作用", "禁忌", "一起吃", "一起服用", "同时吃", "同时服用", "注意事项", "饭前", "饭后", "药有什么用", "阿莫西林", "布洛芬", "奥美拉唑", "蒙脱石", "氯雷他定", "双氯芬酸", "竹沥", "活菌")) {
+            if (!containsAny(text, "缴费", "付钱", "支付", "结账", "结算")) {
+                return "MEDICATION";
+            }
+        }
         if (containsAny(text, "取药", "开药", "看完医生", "面诊结束", "处方", "结账", "结算", "缴费", "付钱", "药费", "支付")) {
             if (containsAny(text, "怎么走", "路线", "在哪", "怎么去") && !containsAny(text, "缴费", "金额", "多少钱", "功效", "结算")) {
                 return "ROUTE";
@@ -316,9 +333,6 @@ public class LlmAgentService {
         }
         if (containsAny(text, "怎么走", "怎么去", "路线", "导航", "在哪", "几楼", "电梯", "楼梯", "诊室怎么", "去药房", "去取药")) {
             return "ROUTE";
-        }
-        if (containsAny(text, "功效", "怎么吃", "用法", "副作用", "禁忌", "一起吃", "注意事项", "药有什么用", "阿莫西林", "布洛芬", "奥美拉唑", "蒙脱石", "氯雷他定", "双氯芬酸", "竹沥", "活菌")) {
-            return "MEDICATION";
         }
         if (containsAny(text, "疼", "痛", "发烧", "发热", "咳嗽", "感冒", "拉肚子", "腹泻", "恶心", "呕吐", "头晕", "失眠", "过敏", "皮疹", "痒", "湿疹", "扭伤", "鼻塞", "喉咙", "咽痛", "胸闷", "心慌", "挂什么科", "推荐医生", "空闲医生", "哪位医生", "不舒服")) {
             return "TRIAGE";
@@ -367,7 +381,6 @@ public class LlmAgentService {
                     .toList();
             result.addAll(deptIdle);
 
-            // If target specialty doctors are all busy, recommend an IDLE General Medicine doctor + the dept doctor
             if (result.isEmpty()) {
                 allDoctors.stream()
                         .filter(d -> d.getDepartmentName().equals("全科门诊") && "IDLE".equalsIgnoreCase(d.getStatus()))
@@ -378,7 +391,6 @@ public class LlmAgentService {
                         .findFirst()
                         .ifPresent(result::add);
             } else if (result.size() < 2) {
-                // Also offer General Medicine IDLE doctor as backup if helpful
                 allDoctors.stream()
                         .filter(d -> d.getDepartmentName().equals("全科门诊") && "IDLE".equalsIgnoreCase(d.getStatus()))
                         .filter(d -> result.stream().noneMatch(r -> r.getId().equals(d.getId())))
@@ -394,25 +406,18 @@ public class LlmAgentService {
         String targetNode = null;
         String label = null;
 
-        // Check if asking clinic -> pharmacy
         if (containsAny(text, "取药", "药房")) {
             targetNode = "F1_PHARMACY";
-            if (activeVisit != null && containsAny(text, "诊室", "房间", "医生", "出发", "从", "去取药", "去药房")) {
+            Doctor mentioned = findMentionedDoctorOrRoom(text, doctors);
+            if (mentioned != null) {
+                startNode = mentioned.getNodeId();
+                label = mentioned.getRoomCode() + " → 1F 中心取药房";
+            } else if (activeVisit != null) {
                 startNode = activeVisit.getClinicNodeId();
                 label = activeVisit.getRoomCode() + " → 1F 中心取药房";
             } else {
-                // Check if user named a specific room as start
-                Doctor mentioned = findMentionedDoctorOrRoom(text, doctors);
-                if (mentioned != null) {
-                    startNode = mentioned.getNodeId();
-                    label = mentioned.getRoomCode() + " → 1F 中心取药房";
-                } else if (activeVisit != null) {
-                    startNode = activeVisit.getClinicNodeId();
-                    label = activeVisit.getRoomCode() + " → 1F 中心取药房";
-                } else {
-                    startNode = "F1_LOBBY";
-                    label = "1F 门诊大厅 → 1F 中心取药房";
-                }
+                startNode = "F1_LOBBY";
+                label = "1F 门诊大厅 → 1F 中心取药房";
             }
         } else {
             Doctor mentioned = findMentionedDoctorOrRoom(text, doctors);
@@ -437,7 +442,6 @@ public class LlmAgentService {
                 targetNode = activeVisit.getClinicNodeId();
                 label = "1F 门诊大厅 → " + activeVisit.getRoomCode() + "（" + activeVisit.getDoctorName() + "）";
             } else {
-                // Default demo route: Lobby -> 201 Clinic
                 startNode = "F1_LOBBY";
                 targetNode = "F2_R201";
                 label = "1F 门诊大厅 → 2F 201呼吸内科诊室";
@@ -457,7 +461,6 @@ public class LlmAgentService {
                 return d;
             }
         }
-        // Fallback by department name (prefer IDLE doctor)
         List<Doctor> deptMatched = doctors.stream()
                 .filter(d -> text.contains(d.getDepartmentName().replace("门诊", "")) || text.contains(d.getDepartmentName()))
                 .sorted(Comparator.comparing(d -> !"IDLE".equalsIgnoreCase(d.getStatus())))
@@ -468,6 +471,18 @@ public class LlmAgentService {
     private String buildFallbackReply(String userText, AgentDtos.AgentChatResponse res,
                                       VisitOrder visit, Prescription rx) {
         StringBuilder sb = new StringBuilder();
+        if ("MEDICATION".equals(res.getDetectedIntent()) && rx != null && !rx.getItems().isEmpty()) {
+            sb.append(String.format("根据您当前的电子处方（**%s**，诊断：%s），为您整理用药说明与联合服用注意事项：\n\n",
+                    rx.getRxNo(), rx.getDiagnosis()));
+            int idx = 1;
+            for (PrescriptionItem item : rx.getItems()) {
+                sb.append(String.format("%d. **%s**\n   • 功效：%s\n   • 用法：%s\n   • 禁忌与注意：%s\n",
+                        idx++, item.getDrugName(), item.getEfficacy(), item.getDosage(),
+                        item.getCaution() != null ? item.getCaution() : "遵医嘱服用"));
+            }
+            sb.append("\n**联合用药提示**：西药与中成药（如鲜竹沥液）或益生菌/蒙脱石散建议**间隔 30 分钟~2 小时**错开服用；抗菌药与解热镇痛药均建议**饭后温水送服**，服药期间**严禁饮酒**并避免辛辣刺激食物。如有过敏史请立即咨询发药药师。");
+            return sb.toString();
+        }
         if (res.getPrescription() != null) {
             Prescription p = res.getPrescription();
             sb.append(String.format("已为您整理电子处方（诊断：**%s**），以下为每种用药的功效与金额明细：\n\n", p.getDiagnosis()));
@@ -477,8 +492,7 @@ public class LlmAgentService {
                         idx++, item.getDrugName(), item.getSpecification(), item.getQuantity(),
                         item.getSubtotal(), item.getEfficacy(), item.getDosage()));
             }
-            sb.append(String.format("\n药费总计：**¥%.2f**。我已为您弹出**在线缴费框**，请核对后完成在线支付，随后跟随路线前往【%s】取药。",
-                    p.getTotalAmount(), p.getPharmacyWindow()));
+            sb.append(String.format("\n药费总计：**¥%.2f**。我已为您弹出**在线缴费框**，请核对后完成在线支付。", p.getTotalAmount()));
             return sb.toString();
         }
         if (!res.getRecommendedDoctors().isEmpty()) {
@@ -488,7 +502,7 @@ public class LlmAgentService {
                         d.getName(), d.getTitle(), d.getDepartmentName(), d.getFloor(), d.getRoomCode(),
                         "IDLE".equalsIgnoreCase(d.getStatus()) ? "空闲" : "忙碌", d.getEstWaitMin(), d.getConsultationFee()));
             }
-            sb.append("\n您可以直接点击下方推荐医师卡片查看详情并一键挂号，同时右侧 3D/2D 地图已为您预览前往诊室的路线。\n*注：智能分诊仅供参考，不替代执业医师临床诊断。*");
+            sb.append("\n您可以直接点击下方推荐医师卡片查看详情并一键挂号，点击「查看路线」即可在右侧展开 3D/2D 路线图。\n*注：智能分诊仅供参考，不替代执业医师临床诊断。*");
             return sb.toString();
         }
         if (res.getRoutePlan() != null) {
@@ -498,15 +512,18 @@ public class LlmAgentService {
             for (RouteDtos.RouteStep step : r.getSteps()) {
                 sb.append(step.getStepIndex()).append(". ").append(step.getInstruction()).append("\n");
             }
-            sb.append("\n您可在右侧 3D 视图中自由旋转观察，或切换 2D 平面图逐层查看细节。");
+            sb.append("\n点击下方「查看路线」即可在右侧展开 3D/2D 导航图。");
             return sb.toString();
         }
-        return "您好！我是**智配医**医院智能导诊助手。您可以告诉我您的**身体症状**（自动推荐空闲医师）、询问**院内路线**（如大厅到诊室、诊室到取药房）、查询**用药功效与禁忌**，或咨询**挂号缴费流程**。";
+        return "您好！我是**智配医**医院智能导诊助手。您可以告诉我您的**身体症状**、询问**院内路线**、查询**当前处方用药功效与禁忌**，或咨询**挂号缴费流程**。";
     }
 
     private List<String> buildQuickReplies(AgentDtos.AgentChatResponse res, VisitOrder visit, Prescription rx) {
         if (res.getPrescription() != null && !"PAID".equalsIgnoreCase(res.getPrescription().getPayStatus())) {
             return List.of("打开在线缴费框", "这些药饭前吃还是饭后吃？", "从诊室怎么去取药房？");
+        }
+        if (rx != null && "PAID".equalsIgnoreCase(rx.getPayStatus())) {
+            return List.of("这些药能一起服用吗？有什么禁忌？", "从诊室怎么去1F中心取药房？", "还有其他症状想继续咨询");
         }
         if (!res.getRecommendedDoctors().isEmpty()) {
             Doctor d = res.getRecommendedDoctors().get(0);

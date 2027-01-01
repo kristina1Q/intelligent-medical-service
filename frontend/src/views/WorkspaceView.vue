@@ -590,6 +590,7 @@ async function handleRegisterDoctor({ doctor, symptomSummary }) {
     activeVisit.value = flow.visitOrder
     activePrescription.value = null
     activeRoute.value = flow.routePlan
+    recommendedDoctorIds.value = [doctor.id]
     selectedDoctor.value = null
     mapDrawerOpen.value = true
     await refreshDoctors()
@@ -625,7 +626,9 @@ async function handleCompleteConsultation() {
     activeVisit.value = flow.visitOrder
     activePrescription.value = flow.prescription
     activeRoute.value = flow.routePlan
+    recommendedDoctorIds.value = []
     mapDrawerOpen.value = true
+    await refreshDoctors()
 
     chatMessages.value.push({
       role: 'assistant',
@@ -712,7 +715,8 @@ async function handleSendMessage(text) {
 
   chatMessages.value.push({ role: 'user', content: text })
   chatSending.value = true
-  if (!text.includes('路线') && !text.includes('怎么去') && !text.includes('缴费')) {
+  const nonSymptom = /路线|怎么去|缴费|用药|禁忌|一起吃|一起服用|功效|取药|怎么走|饭前|饭后/.test(text)
+  if (!nonSymptom) {
     lastSymptomText.value = text
   }
 

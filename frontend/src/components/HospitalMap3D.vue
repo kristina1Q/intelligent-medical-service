@@ -301,7 +301,13 @@ function rebuildBuilding() {
     const yBase = floorHeightOffset(node.floor)
     const roomHeight = node.nodeType === 'ELEVATOR' ? 2.6 : 2.15
     const doc = docByNode[node.nodeId]
-    const isRec = doc && props.recommendedIds.includes(doc.id)
+
+    // Fix #2: When a route is active (e.g. Clinic -> Pharmacy), ONLY highlight route endpoints — never unrelated clinics!
+    const hasRoute = Boolean(props.routePlan?.pathNodes?.length)
+    const isRouteStart = hasRoute && node.nodeId === props.routePlan.fromNodeId
+    const isRouteDest = hasRoute && node.nodeId === props.routePlan.toNodeId
+    const isRecHighlight = !hasRoute && Boolean(doc && props.recommendedIds.includes(doc.id))
+    const isActiveRoom = isRouteDest || isRouteStart || isRecHighlight
 
     let roomColor = node.zoneColor || '#38bdf8'
     if (doc) {
@@ -312,11 +318,11 @@ function rebuildBuilding() {
     const boxMat = new THREE.MeshStandardMaterial({
       color: roomColor,
       transparent: true,
-      opacity: isRec ? 0.84 : 0.42,
+      opacity: isActiveRoom ? 0.82 : 0.32,
       roughness: 0.35,
       metalness: 0.12,
-      emissive: new THREE.Color(isRec ? '#0d9488' : '#000000'),
-      emissiveIntensity: isRec ? 0.45 : 0
+      emissive: new THREE.Color(isRouteDest ? '#059669' : isActiveRoom ? '#0d9488' : '#000000'),
+      emissiveIntensity: isRouteDest ? 0.55 : isActiveRoom ? 0.38 : 0
     })
     const roomMesh = new THREE.Mesh(boxGeo, boxMat)
     roomMesh.position.set(node.x, yBase + roomHeight / 2 + 0.05, node.z)
@@ -328,9 +334,9 @@ function rebuildBuilding() {
     const border = new THREE.LineSegments(
       new THREE.EdgesGeometry(boxGeo),
       new THREE.LineBasicMaterial({
-        color: isRec ? '#5eead4' : '#e2e8f0',
+        color: isActiveRoom ? '#5eead4' : '#94a3b8',
         transparent: true,
-        opacity: isRec ? 0.95 : 0.55
+        opacity: isActiveRoom ? 0.95 : 0.45
       })
     )
     border.position.copy(roomMesh.position)
@@ -340,27 +346,27 @@ function rebuildBuilding() {
     const shortLabel = doc
       ? `${node.roomCode || ''} ${doc.name} (${doc.status === 'IDLE' ? '空闲' : '忙碌'})`
       : node.name.replace(/^[123]F\s*/, '')
-    const labelBg = isRec
-      ? 'rgba(13, 148, 136, 0.95)'
-      : node.nodeType === 'PHARMACY'
-        ? 'rgba(5, 150, 105, 0.92)'
-        : 'rgba(15, 23, 42, 0.82)'
-    const sprite = createTextSprite(shortLabel, labelBg, '#ffffff', doc ? 5.8 : 4.8)
-    sprite.position.set(node.x, yBase + roomHeight + 1.05, node.z)
+    const labelBg = isRouteDest
+      ? 'rgba(5, 150, 105, 0.96)'
+      : isActiveRoom
+        ? 'rgba(13, 148, 136, 0.94)'
+        : 'rgba(15, 23, 42, 0.78)'
+    const sprite = createTextSprite(shortLabel, labelBg, '#ffffff', doc ? 5.6 : 4.6)
+    sprite.position.set(node.x, yBase + roomHeight + 1.0, node.z)
     buildingGroup.add(sprite)
 
     // Doctor status beacon
     if (doc) {
-      const beaconGeo = new THREE.SphereGeometry(isRec ? 0.52 : 0.34, 16, 16)
+      const beaconGeo = new THREE.SphereGeometry(isActiveRoom ? 0.48 : 0.3, 16, 16)
       const beaconMat = new THREE.MeshStandardMaterial({
         color: doc.status === 'IDLE' ? '#34d399' : '#fbbf24',
         emissive: doc.status === 'IDLE' ? '#10b981' : '#f59e0b',
-        emissiveIntensity: isRec ? 1.1 : 0.6
+        emissiveIntensity: isActiveRoom ? 1.05 : 0.5
       })
       const beacon = new THREE.Mesh(beaconGeo, beaconMat)
       beacon.position.set(node.x, yBase + roomHeight + 0.35, node.z)
       buildingGroup.add(beacon)
-      if (isRec) {
+      if (isActiveRoom) {
         pulseMeshes.push(beacon)
       }
     }
@@ -415,30 +421,30 @@ function rebuildRoute() {
     routeGroup.add(joint)
   }
 
-  // Start Pin
+  // Start Pin (positioned above room label so sprites don't collide)
   const startPt = pts[0]
   const startPin = new THREE.Mesh(
-    new THREE.ConeGeometry(0.65, 1.5, 16),
+    new THREE.ConeGeometry(0.55, 1.3, 16),
     new THREE.MeshStandardMaterial({ color: '#10b981', emissive: '#059669', emissiveIntensity: 0.7 })
   )
   startPin.rotation.x = Math.PI
-  startPin.position.set(startPt.x, startPt.y + 1.4, startPt.z)
+  startPin.position.set(startPt.x, startPt.y + 3.65, startPt.z)
   routeGroup.add(startPin)
-  const startLbl = createTextSprite('起点', 'rgba(5, 150, 105, 0.95)', '#ffffff', 2.6)
-  startLbl.position.set(startPt.x, startPt.y + 2.7, startPt.z)
+  const startLbl = createTextSprite('起点', 'rgba(5, 150, 105, 0.96)', '#ffffff', 2.4)
+  startLbl.position.set(startPt.x, startPt.y + 4.7, startPt.z)
   routeGroup.add(startLbl)
 
-  // End Pin
+  // End Pin (positioned above room label so sprites don't collide)
   const endPt = pts[pts.length - 1]
   const endPin = new THREE.Mesh(
-    new THREE.ConeGeometry(0.75, 1.7, 16),
+    new THREE.ConeGeometry(0.62, 1.45, 16),
     new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.85 })
   )
   endPin.rotation.x = Math.PI
-  endPin.position.set(endPt.x, endPt.y + 1.5, endPt.z)
+  endPin.position.set(endPt.x, endPt.y + 3.7, endPt.z)
   routeGroup.add(endPin)
-  const endLbl = createTextSprite('目的地', 'rgba(220, 38, 38, 0.95)', '#ffffff', 3.0)
-  endLbl.position.set(endPt.x, endPt.y + 2.85, endPt.z)
+  const endLbl = createTextSprite('目的地', 'rgba(220, 38, 38, 0.96)', '#ffffff', 2.8)
+  endLbl.position.set(endPt.x, endPt.y + 4.85, endPt.z)
   routeGroup.add(endLbl)
 
   // Animated traveler orb
@@ -529,6 +535,7 @@ watch(
 watch(
   () => props.routePlan,
   () => {
+    rebuildBuilding()
     rebuildRoute()
   },
   { deep: true }

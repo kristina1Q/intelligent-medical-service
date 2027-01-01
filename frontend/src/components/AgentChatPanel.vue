@@ -103,7 +103,7 @@
       <div v-if="sending" class="msg-row assistant">
         <div class="msg-bubble typing-bubble">
           <span class="dot"></span><span class="dot"></span><span class="dot"></span>
-          <span class="typing-text">智配医正在分析医院实时数据与路网...</span>
+          <span class="typing-text">正在分析</span>
         </div>
       </div>
     </div>
