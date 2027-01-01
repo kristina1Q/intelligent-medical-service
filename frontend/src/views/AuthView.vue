@@ -219,7 +219,7 @@ function initParticleWave() {
     // Render discrete individual silver-white particles arranged in an undulating 3D-like wave surface at the bottom
     const fov = 420
     const centerX = width * 0.5
-    const horizonY = height * 0.66
+    const horizonY = height * 0.66 + 40
     const spacingX = Math.max(26, width / 26)
     const spacingZ = 34
 
